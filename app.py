@@ -19,7 +19,7 @@ import random
 
 # Initialize Flask app
 app = Flask(__name__)
-app.secret_key = 'your_secret_key'
+app.secret_key = os.getenv('FLASK_SECRET_KEY', 'YOUR_FLASK_SECRET_KEY')
 #cap = cv2.VideoCapture('http://192.168.218.104:8080/video')
 
 RTSP_URL = "rtsp://192.168.124.104:8080/h264_ulaw.sdp" 
@@ -377,7 +377,9 @@ def admin_login():
     if request.method == 'POST':
         username = request.form['username']
         password = request.form['password']
-        if username == 'VL360' and password == 'admin@123':
+        expected_user = os.getenv('ADMIN_USERNAME', 'VL360')
+        expected_pass = os.getenv('ADMIN_PASSWORD', 'YOUR_ADMIN_PASSWORD')
+        if username == expected_user and password == expected_pass:
             session['is_admin'] = True
             return redirect(url_for('manage_database'))
         else:
@@ -882,7 +884,7 @@ def handle_control_mode(data):
             cursor.execute(
                 'INSERT INTO car_state (state, timestamp, user_id) VALUES (?, ?, ?)',
                 (esp32_mode[esp32_mi], timestamp, global_username)
-          +9  )
+            )
             conn.commit()
     except sqlite3.Error as e:
         print(f"Database error: {e}")
