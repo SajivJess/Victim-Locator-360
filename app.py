@@ -1,0 +1,271 @@
+from flask import Flask, render_template, request, redirect, url_for, session
+from flask_socketio import SocketIO, emit
+from flask_cors import CORS
+import sqlite3
+from datetime import datetime, timedelta
+import matplotlib.pyplot as plt
+import io
+import base64
+from collections import Counter
+
+# Initialize Flask app
+app = Flask(__name__)
+app.secret_key = 'your_secret_key'
+
+# Enable CORS and SocketIO
+CORS(app)
+socketio = SocketIO(app, cors_allowed_origins="*")
+
+# Database configuration
+DB_NAME = 'car_control.db'
+
+# Global variables
+active_controller = None  # Store the username of the active controller
+viewers = set()  # Store usernames of viewers
+
+
+# Initialize the database
+def init_db():
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('''CREATE TABLE IF NOT EXISTS users (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            username TEXT UNIQUE NOT NULL,
+                            password TEXT NOT NULL
+                          )''')
+        cursor.execute('''CREATE TABLE IF NOT EXISTS car_state (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            state TEXT NOT NULL,
+                            timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
+                            user_id INTEGER NOT NULL,
+                            FOREIGN KEY (user_id) REFERENCES users (id)
+                          )''')
+        cursor.execute('''CREATE TABLE IF NOT EXISTS control_requests (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            requester TEXT NOT NULL,
+                            status TEXT DEFAULT 'Pending',
+                            timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+                          )''')
+        conn.commit()
+
+
+init_db()
+
+
+@app.route('/')
+def index():
+    if 'username' not in session:
+        return redirect(url_for('login'))
+    return render_template('index.html', controller=active_controller, username=session['username'])
+
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+        with sqlite3.connect(DB_NAME) as conn:
+            cursor = conn.cursor()
+            try:
+                cursor.execute('INSERT INTO users (username, password) VALUES (?, ?)', (username, password))
+                conn.commit()
+                return redirect(url_for('login'))
+            except sqlite3.IntegrityError:
+                return "Username already exists!"
+    return render_template('register.html')
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    global active_controller, viewers
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+        with sqlite3.connect(DB_NAME) as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT * FROM users WHERE username = ? AND password = ?', (username, password))
+            user = cursor.fetchone()
+            if user:
+                session['username'] = username
+                session['user_id'] = user[0]  # Store user_id in session
+                if not active_controller:
+                    active_controller = username
+                else:
+                    viewers.add(username)
+                return redirect(url_for('index'))
+    return render_template('login.html')
+
+
+@app.route('/logout')
+def logout():
+    global active_controller, viewers
+    username = session.get('username')
+    if username:
+        if username == active_controller:
+            active_controller = None
+        viewers.discard(username)
+    session.clear()
+    return redirect(url_for('login'))
+
+
+@app.route('/start_session')
+def start_session():
+    if 'username' not in session:
+        return redirect(url_for('login'))
+    return render_template('start_session.html')
+
+
+@app.route('/view_requests')
+def view_requests():
+    if 'username' not in session:
+        return redirect(url_for('login'))
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('SELECT id, requester, status, timestamp FROM control_requests ORDER BY timestamp DESC')
+        requests = cursor.fetchall()
+    return render_template('requests.html', requests=requests)
+
+
+@app.route('/request_control', methods=['POST'])
+def request_control():
+    if 'username' not in session:
+        return redirect(url_for('login'))
+    username = session['username']
+    if username == active_controller:
+        return "You are already the controller.", 403
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('INSERT INTO control_requests (requester) VALUES (?)', (username,))
+        conn.commit()
+    socketio.emit('control_request', {'requester': username})
+    return redirect(url_for('index'))
+
+
+@app.route('/update_request/<int:request_id>/<string:action>', methods=['POST'])
+def update_request(request_id, action):
+    global active_controller
+    if 'username' not in session:
+        return redirect(url_for('login'))
+    username = session['username']
+    if username != active_controller:
+        return "Only the current controller can manage requests.", 403
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('SELECT requester FROM control_requests WHERE id = ? AND status = "Pending"', (request_id,))
+        request = cursor.fetchone()
+        if not request:
+            return "Request not found or already processed.", 404
+        requester = request[0]
+        if action == 'accept':
+            cursor.execute('UPDATE control_requests SET status = "Accepted" WHERE id = ?', (request_id,))
+            viewers.add(active_controller)
+            active_controller = requester
+            viewers.discard(requester)
+        elif action == 'reject':
+            cursor.execute('UPDATE control_requests SET status = "Rejected" WHERE id = ?', (request_id,))
+        conn.commit()
+    socketio.emit('request_updated', {'action': action, 'requester': requester})
+    return redirect(url_for('view_requests'))
+
+
+@app.route('/visualize')
+def visualize():
+    if 'username' not in session:
+        return redirect(url_for('login'))
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT car_state.state, car_state.timestamp, users.username
+            FROM car_state
+            INNER JOIN users ON car_state.user_id = users.id
+        ''')
+        car_data = cursor.fetchall()
+
+    states = [row[0] for row in car_data]
+    timestamps = [row[1] for row in car_data]
+    usernames = [row[2] for row in car_data]
+
+    # Generate Frequency Graph
+    freq_img_data = generate_bar_chart(states, "Car States Frequency", "States", "Frequency")
+
+    # Generate State Changes Graph
+    time_img_data = generate_line_chart(timestamps, states, "State Changes Over Time", "Timestamps", "States")
+
+    return render_template(
+        'visualize.html',
+        car_data=zip(timestamps, states, usernames),
+        freq_img_data=freq_img_data,
+        time_img_data=time_img_data
+    )
+
+
+def generate_bar_chart(data, title, xlabel, ylabel):
+    state_counts = Counter(data)
+    plt.figure(figsize=(8, 4))
+    plt.bar(state_counts.keys(), state_counts.values(), color='skyblue')
+    plt.title(title)
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
+    plt.grid(axis='y')
+
+    img = io.BytesIO()
+    plt.savefig(img, format='png')
+    img.seek(0)
+    img_data = base64.b64encode(img.getvalue()).decode('utf8')
+    plt.close()
+    return img_data
+
+
+def generate_line_chart(x_data, y_data, title, xlabel, ylabel):
+    plt.figure(figsize=(10, 5))
+    plt.plot(x_data, y_data, marker='o', linestyle='-', color='blue')
+    plt.title(title)
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+
+    img = io.BytesIO()
+    plt.savefig(img, format='png')
+    img.seek(0)
+    img_data = base64.b64encode(img.getvalue()).decode('utf8')
+    plt.close()
+    return img_data
+
+
+@socketio.on('control_action')
+def handle_control_action(data):
+    action = data.get('action')
+    ist_timestamp = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+    user_id = session.get('user_id', 0)
+
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('INSERT INTO car_state (state, timestamp, user_id) VALUES (?, ?, ?)', (action, ist_timestamp, user_id))
+        conn.commit()
+
+    socketio.emit('new_control_action', {'action': action, 'timestamp': ist_timestamp}, broadcast=True)
+
+
+@socketio.on('connect')
+def handle_connect():
+    username = session.get('username')
+    if username:
+        emit('user_update', {'message': f"{username} connected."}, broadcast=True)
+
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    global active_controller, viewers
+    username = session.get('username')
+    if username:
+        if username == active_controller:
+            active_controller = None
+        viewers.discard(username)
+        emit('user_update', {'message': f"{username} disconnected."}, broadcast=True)
+
+
+if __name__ == '__main__':
+    socketio.run(app, host="0.0.0.0", port=5000, debug=True)

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gaming Style Motor Control</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #ffffff;
+            color: #000;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            gap: 30px;
+        }
+
+        /* Camera Section */
+        .camera-section {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .camera-label {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .camera-feed {
+            position: relative;
+            width: 300px;
+            height: 200px;
+            background-color: #f8f9fa;
+            border: 3px solid #ddd;
+            border-radius: 15px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        .camera-feed img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 12px;
+        }
+
+        /* Game Button Styling */
+        .game-button {
+            font-size: 24px;
+            padding: 20px;
+            border-radius: 50%;
+            background: #007bff;
+            color: #fff;
+            text-align: center;
+            box-shadow: 0 8px 10px rgba(0, 0, 0, 0.2);
+            border: none;
+            cursor: pointer;
+            transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+
+        .game-button:hover {
+            background: #0056b3;
+            transform: scale(1.1);
+        }
+
+        .game-button:active {
+            box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.4);
+            transform: scale(0.95);
+        }
+
+        /* Game Controls */
+        .game-controls {
+            display: grid;
+            grid-template-rows: repeat(3, 1fr);
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Special Buttons */
+        .special-button {
+            font-size: 20px;
+            padding: 10px 20px;
+            border-radius: 10px;
+            background: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+            box-shadow: 0 6px 8px rgba(0, 0, 0, 0.2);
+            transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+
+        .special-button:hover {
+            background: #0056b3;
+        }
+
+        .special-button:active {
+            box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.4);
+            transform: translateY(2px);
+        }
+
+        /* Status Indicator */
+        .status {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status span {
+            font-size: 18px;
+            font-weight: bold;
+            color: green;
+        }
+
+        .status.off span {
+            color: red;
+        }
+
+        .status .dot {
+            width: 10px;
+            height: 10px;
+            background-color: green;
+            border-radius: 50%;
+        }
+
+        /* Toggle Button */
+        .toggle-button {
+            background-color: #17a2b8;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .toggle-button:hover {
+            background-color: #138496;
+        }
+
+        .toggle-button:active {
+            transform: translateY(2px);
+        }
+
+        /* Footer */
+        footer {
+            background-color: rgba(30, 60, 114, 0.8);
+            color: rgba(255, 255, 255, 0.8);
+            width: 100%;
+            padding: 10px 0;
+            text-align: center;
+            position: fixed;
+            bottom: 0;
+        }
+
+        footer a {
+            color: #ffd700;
+            text-decoration: none;
+        }
+
+        footer a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <!-- Camera Section -->
+    <div class="camera-section">
+        <div class="camera-label">Camera Feed</div>
+        <div class="camera-feed">
+            <img src="placeholder.jpg" alt="Camera Feed"> <!-- Replace with actual feed -->
+        </div>
+    </div>
+
+    <!-- Status Indicator -->
+    <div class="status">
+        <div class="dot"></div>
+        <span class="status-indicator">Motor: OFF</span>
+    </div>
+
+    <!-- Game Controls -->
+    <div class="game-controls">
+        <div></div>
+        <button class="game-button" onclick="controlAction('up')">↑</button>
+        <div></div>
+
+        <button class="game-button" onclick="controlAction('left')">←</button>
+        <div></div>
+        <button class="game-button" onclick="controlAction('right')">→</button>
+
+        <div></div>
+        <button class="game-button" onclick="controlAction('down')">↓</button>
+        <div></div>
+    </div>
+
+    <!-- Special Buttons -->
+    <div class="special-controls">
+        <button class="special-button" onclick="controlAction('on')">ON</button>
+        <button class="special-button" onclick="controlAction('off')">OFF</button>
+    </div>
+
+    <!-- Access Requests -->
+    {% if session['username'] == controller %}
+        <div>
+            {% if pending_access_request %}
+                <p>{{ pending_access_request }} is requesting control access.</p>
+                <form action="{{ url_for('grant_control') }}" method="POST">
+                    <button type="submit" class="btn btn-success">Grant Control</button>
+                </form>
+                <form action="{{ url_for('deny_control') }}" method="POST">
+                    <button type="submit" class="btn btn-danger">Deny Control</button>
+                </form>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    <!-- Toggle Camera Button -->
+    <button class="toggle-button" onclick="toggleCameraFeed()">Toggle Camera Feed</button>
+
+    <script>
+        let motorStatus = false;
+
+        function controlAction(action) {
+            console.log(`Action triggered: ${action}`);
+            const statusDot = document.querySelector('.dot');
+            const statusIndicator = document.querySelector('.status-indicator');
+
+            if (action === 'on') {
+                motorStatus = true;
+                statusDot.style.backgroundColor = 'green';
+                statusIndicator.textContent = 'Motor: ON';
+            } else if (action === 'off') {
+                motorStatus = false;
+                statusDot.style.backgroundColor = 'red';
+                statusIndicator.textContent = 'Motor: OFF';
+            }
+        }
+
+        function toggleCameraFeed() {
+            const cameraFeed = document.querySelector('.camera-feed img');
+            if (cameraFeed.style.display === 'none') {
+                cameraFeed.style.display = 'block';
+            } else {
+                cameraFeed.style.display = 'none';
+            }
+        }
+    </script>
+
+    <footer>
+        &copy; 2024 Victim Locator 360 | <a href="#">Privacy Policy</a>
+    </footer>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script>
+        const socket = io.connect('http://localhost:5000');
+        
+        socket.on('control_request', (data) => {
+            alert(`${data.requester} is requesting control access.`);
+        });
+
+        socket.on('control_granted', (data) => {
+            alert(`Control has been transferred to ${data.new_controller}.`);
+            window.location.reload();
+        });
+
+        socket.on('control_denied', () => {
+            alert("Your control request was denied.");
+        });
+    </script>
+</body>
+</html>
