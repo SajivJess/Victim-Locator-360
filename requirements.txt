@@ -1,0 +1,11 @@
+Flask
+flask-cors
+Flask-SocketIO
+matplotlib
+numpy
+opencv-python
+python-dotenv
+pytz
+requests
+torch
+eventlet

@@ -1,0 +1,46 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.keystore
+google-services.json
+login.txt
+chat.json
+*api_keys*.txt
+
+# Local Runtime Databases & Backups
+*.db
+*.sqlite
+*.sqlite3
+violation_backup/
+
+# Node & Frontend Builds
+node_modules/
+.next/
+dist/
+build/
+
+# Model Weights, Torch Hub Caches & Large Media
+*.pth
+*.pt
+*.onnx
+*.gguf
+*.zip
+*.exe
+*.mp4
+*.pdf
+yolov5/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
